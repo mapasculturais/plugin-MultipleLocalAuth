@@ -219,10 +219,18 @@ class Provider extends \MapasCulturais\AuthProvider {
         });
 
         $app->hook('POST(auth.adminchangeuseremail)',function () use ($app) {
-            $new_email = $this->data['new_email'];
-            $email = $this->data['email'];
- 
-            $user = $app->auth->getUserFromDB($email);
+            $new_email = $this->data['new_email'] ?? '';
+            $email = $this->data['email'] ?? '';
+
+            $user = $email ? $app->auth->getUserFromDB($email) : null;
+
+            $preconditionError = $app->auth->adminUserModificationPrecondition($user);
+            if ($preconditionError === 'permission') {
+                $this->json(["error" => i::__('Você não tem permissão para executar esta ação.', 'multipleLocal')], 403);
+            }
+            if ($preconditionError === 'not_found') {
+                $this->json(["error" => i::__('Usuário não encontrado.', 'multipleLocal')]);
+            }
 
             // email exists? (case insensitive)
             $checkEmailExistsQuery = $app->em->createQuery("SELECT u FROM \MapasCulturais\Entities\User u WHERE LOWER(u.email) = :email");
@@ -1008,12 +1016,23 @@ class Provider extends \MapasCulturais\AuthProvider {
         $confirm_new_pass = $app->request->post('confirm_new_password');
         $email = $app->request->post('email');
 
-        $user = $app->auth->getUserFromDB($email);
+        $user = $email ? $app->auth->getUserFromDB($email) : null;
 
         $hasErrors = false;
         $errors = [
             'password' => [],
         ];
+
+        $preconditionError = $this->adminUserModificationPrecondition($user);
+        if ($preconditionError) {
+            array_push($errors['password'], $preconditionError === 'permission'
+                ? i::__('Você não tem permissão para executar esta ação.', 'multipleLocal')
+                : i::__('Usuário não encontrado.', 'multipleLocal'));
+            return [
+                'success' => false,
+                'errors' => $errors
+            ];
+        }
 
         if ($new_pass != '') {  
             $errors['password'] = $this->verifyPassowrds($new_pass, $confirm_new_pass);
@@ -2058,6 +2077,23 @@ class Provider extends \MapasCulturais\AuthProvider {
             }
         }
         return $maskared;
+    }
+
+    /**
+     * Quem pode trocar senha ou e-mail de outro usuário: admin, e nunca de alguém com papel acima do seu.
+     * Retorna 'permission' | 'not_found' | null (ok).
+     */
+    function adminUserModificationPrecondition($user): ?string {
+        $app = App::i();
+        $actor = $app->user;
+
+        $isAdmin = !$actor->is('guest') && $actor->is('admin');
+        $outranks = $user && $isAdmin && AccountLifecycleService::targetOutranksActor(
+            fn ($role) => $user->is($role),
+            fn ($role) => $actor->is($role)
+        );
+
+        return AccountLifecycleService::adminUserModificationError($isAdmin, (bool) $user, $outranks);
     }
 
     function getUserFromDB($email) {

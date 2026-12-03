@@ -41,6 +41,79 @@ class AccountLifecycleService
         return null;
     }
 
+    /** Papéis acima de admin: quem não tem o papel não mexe na credencial de quem tem. */
+    public const ROLES_ABOVE_ADMIN = ['superAdmin', 'saasAdmin', 'saasSuperAdmin'];
+
+    /**
+     * Pré-condições das ações admin que trocam senha ou e-mail de outro usuário.
+     * Retorna 'permission' | 'not_found' | null (ok).
+     */
+    public static function adminUserModificationError(bool $isAdmin, bool $userExists, bool $targetOutranksActor = false): ?string
+    {
+        if (!$isAdmin) {
+            return 'permission';
+        }
+
+        if (!$userExists) {
+            return 'not_found';
+        }
+
+        if ($targetOutranksActor) {
+            return 'permission';
+        }
+
+        return null;
+    }
+
+    /**
+     * True se o alvo tem algum papel acima de admin que o autor não tem.
+     *
+     * @param callable(string): bool $targetIs
+     * @param callable(string): bool $actorIs
+     */
+    public static function targetOutranksActor(callable $targetIs, callable $actorIs): bool
+    {
+        foreach (self::ROLES_ABOVE_ADMIN as $role) {
+            if ($targetIs($role) && !$actorIs($role)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Login bloqueado por excesso de tentativas: o bloqueio vale até o timestamp salvo.
+     */
+    public static function isLoginBlocked($blockedUntilMetadata, int $now): bool
+    {
+        return (int) $blockedUntilMetadata >= $now;
+    }
+
+    /**
+     * Senha correta só autentica se não houve nenhum outro erro e se há usuário de fato.
+     */
+    public static function canAuthenticate(bool $hasErrors, $userToLogin): bool
+    {
+        return !$hasErrors && $userToLogin !== null;
+    }
+
+    /**
+     * Valores de CPF para busca no banco: com máscara e só dígitos.
+     * Devolve [] se não houver 11 dígitos, para nunca buscar por texto livre do usuário.
+     */
+    public static function cpfLookupValues($cpf): array
+    {
+        $digits = preg_replace('/\D/', '', (string) $cpf);
+        if (strlen($digits) !== 11) {
+            return [];
+        }
+
+        $formatted = preg_replace('/(\d{3})(\d{3})(\d{3})(\d{2})/', '$1.$2.$3-$4', $digits);
+
+        return [$formatted, $digits];
+    }
+
     /**
      * Pré-condição de doForcedPasswordChange(): precisa haver flag pendente.
      */

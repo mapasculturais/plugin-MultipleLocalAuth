@@ -182,4 +182,100 @@ class AccountLifecycleServiceTest extends TestCase
             $_SESSION
         );
     }
+
+    // --- Ações admin sobre credenciais de outro usuário ---
+
+    public function testAdminModificationDeniedForNonAdmin(): void
+    {
+        $this->assertSame('permission', AccountLifecycleService::adminUserModificationError(false, true));
+        $this->assertSame('permission', AccountLifecycleService::adminUserModificationError(false, false));
+        $this->assertSame('permission', AccountLifecycleService::adminUserModificationError(false, true, true));
+    }
+
+    public function testAdminModificationRequiresExistingUser(): void
+    {
+        $this->assertSame('not_found', AccountLifecycleService::adminUserModificationError(true, false));
+    }
+
+    public function testAdminCannotModifyUserWithHigherRole(): void
+    {
+        $this->assertSame('permission', AccountLifecycleService::adminUserModificationError(true, true, true));
+    }
+
+    public function testAdminModificationOk(): void
+    {
+        $this->assertNull(AccountLifecycleService::adminUserModificationError(true, true, false));
+    }
+
+    public function testTargetOutranksActor(): void
+    {
+        $has = fn (array $roles) => fn (string $role) => in_array($role, $roles, true);
+
+        // admin comum mexendo em superAdmin: barrado
+        $this->assertTrue(AccountLifecycleService::targetOutranksActor($has(['superAdmin']), $has([])));
+        // superAdmin mexendo em superAdmin: ok
+        $this->assertFalse(AccountLifecycleService::targetOutranksActor($has(['superAdmin']), $has(['superAdmin'])));
+        // superAdmin mexendo em saasAdmin: barrado
+        $this->assertTrue(AccountLifecycleService::targetOutranksActor($has(['saasAdmin']), $has(['superAdmin'])));
+        // alvo sem papel elevado: ok
+        $this->assertFalse(AccountLifecycleService::targetOutranksActor($has([]), $has([])));
+        $this->assertTrue(AccountLifecycleService::targetOutranksActor($has(['saasSuperAdmin']), $has(['superAdmin', 'saasAdmin'])));
+    }
+
+    // --- Bloqueio de login ---
+
+    public function testLoginBlockedWhileTimestampNotReached(): void
+    {
+        $now = 1_000_000;
+        $this->assertTrue(AccountLifecycleService::isLoginBlocked($now + 60, $now));
+        $this->assertTrue(AccountLifecycleService::isLoginBlocked((string) ($now + 60), $now));
+        $this->assertTrue(AccountLifecycleService::isLoginBlocked($now, $now));
+    }
+
+    public function testLoginNotBlockedWhenExpiredOrUnset(): void
+    {
+        $now = 1_000_000;
+        $this->assertFalse(AccountLifecycleService::isLoginBlocked($now - 1, $now));
+        $this->assertFalse(AccountLifecycleService::isLoginBlocked(0, $now));
+        $this->assertFalse(AccountLifecycleService::isLoginBlocked(null, $now));
+        $this->assertFalse(AccountLifecycleService::isLoginBlocked('', $now));
+    }
+
+    // --- Autenticação só sem erros ---
+
+    public function testCanAuthenticateOnlyWithoutErrorsAndWithUser(): void
+    {
+        $user = new \stdClass();
+        $this->assertTrue(AccountLifecycleService::canAuthenticate(false, $user));
+        $this->assertFalse(AccountLifecycleService::canAuthenticate(true, $user));
+        $this->assertFalse(AccountLifecycleService::canAuthenticate(false, null));
+        $this->assertFalse(AccountLifecycleService::canAuthenticate(true, null));
+    }
+
+    // --- CPF para busca ---
+
+    public function testCpfLookupValuesNormalizes(): void
+    {
+        $expected = ['529.982.247-25', '52998224725'];
+        $this->assertSame($expected, AccountLifecycleService::cpfLookupValues('529.982.247-25'));
+        $this->assertSame($expected, AccountLifecycleService::cpfLookupValues('52998224725'));
+        $this->assertSame($expected, AccountLifecycleService::cpfLookupValues(' 529 982 247 25 '));
+    }
+
+    public function testCpfLookupValuesDropsInjectedText(): void
+    {
+        $values = AccountLifecycleService::cpfLookupValues("52998224725') OR ''=('");
+        $this->assertSame(['529.982.247-25', '52998224725'], $values);
+        foreach ($values as $value) {
+            $this->assertMatchesRegularExpression('/^[\d.\-]+$/', $value);
+        }
+    }
+
+    public function testCpfLookupValuesEmptyForInvalidLength(): void
+    {
+        $this->assertSame([], AccountLifecycleService::cpfLookupValues(''));
+        $this->assertSame([], AccountLifecycleService::cpfLookupValues(null));
+        $this->assertSame([], AccountLifecycleService::cpfLookupValues('123'));
+        $this->assertSame([], AccountLifecycleService::cpfLookupValues('123456789012'));
+    }
 }
