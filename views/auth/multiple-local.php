@@ -5,7 +5,7 @@ use MapasCulturais\App;
 
 $app = App::i();
 
-$configs = json_encode($config);
+$configs = json_encode(\MultipleLocalAuth\PublicConfig::filter($config));
 
 if (trim($_GET['t'] ?? '')) {
     $this->jsObject['recoveryMode']['status'] = true;

@@ -5,7 +5,7 @@ use MapasCulturais\App;
 
 $app = App::i();
 
-$configs = json_encode($config);
+$configs = json_encode(\MultipleLocalAuth\PublicConfig::filter($config));
 
 $this->import('
     create-account
