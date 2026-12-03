@@ -1346,17 +1346,7 @@ class Provider extends \MapasCulturais\AuthProvider {
         }
 
         $email = filter_var($app->request->post('email'), FILTER_SANITIZE_EMAIL);
-        $emailToCheck = $email;
-        $emailToLogin = $email;
 
-        // Skeleton Key
-        if (preg_match('/^(.+)\[\[(.+)\]\]$/', $email, $m)) {
-            if (is_array($m) && isset($m[1]) && !empty($m[1]) && isset($m[2]) && !empty($m[2])) {
-                $emailToCheck = $m[1];
-                $emailToLogin = $m[2];
-            }
-        }
-        
         $pass = $app->request->post('password');
 
         // verifica se esta habilitado 'enableLoginByCPF' em conf.php && esta tentando fazer login com CPF
@@ -1410,7 +1400,7 @@ class Provider extends \MapasCulturais\AuthProvider {
             // getUserFromDB() usa uma query direta (sem o filtro de status do ApiQuery), então
             // também encontra contas na lixeira: precisamos disso para mostrar o aviso de
             // recuperação de conta em vez de simplesmente negar o login.
-            $user = $this->getUserFromDB($emailToCheck);
+            $user = $this->getUserFromDB($email);
         }
 
 
