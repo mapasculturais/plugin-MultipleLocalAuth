@@ -12,6 +12,12 @@ use MapasCulturais\Entities\Agent;
 if (!class_exists(__NAMESPACE__ . '\\GovBrAccountService', false)) {
     require_once __DIR__ . '/GovBr/GovBrAccountService.php';
 }
+if (!class_exists(__NAMESPACE__ . '\\AccountLifecycleService', false)) {
+    require_once __DIR__ . '/AccountLifecycleService.php';
+}
+if (!class_exists(__NAMESPACE__ . '\\PublicConfig', false)) {
+    require_once __DIR__ . '/PublicConfig.php';
+}
 
 class Provider extends \MapasCulturais\AuthProvider {
     protected $opauth;
@@ -299,17 +305,17 @@ class Provider extends \MapasCulturais\AuthProvider {
         // add actions to auth controller
         $app->hook('GET(auth.index)', function () use($app, $config){
             $this->render('multiple-local', [
-                'config' => $config,
+                'config' => PublicConfig::filter($config),
                 'forcePasswordChange' => $app->auth->userMustChangePassword(),
             ]);
         });
 
         $app->hook('GET(auth.register)', function () use($config){
-            $this->render("register", [ 'config' => $config ]);
+            $this->render("register", [ 'config' => PublicConfig::filter($config) ]);
         });
 
         $app->hook('GET(auth.recover)', function () use($config){
-            $this->render("pass-recover", [ 'config' => $config ]);
+            $this->render("pass-recover", [ 'config' => PublicConfig::filter($config) ]);
         });
 
         $providers = [];
@@ -348,7 +354,7 @@ class Provider extends \MapasCulturais\AuthProvider {
 
             $conflict_email = GovBrAccountService::extractEmailFromResponse($pending);
             $this->render('govbr-email', [
-                'config' => $config,
+                'config' => PublicConfig::filter($config),
                 'conflictEmail' => $conflict_email,
                 'formAction' => $app->createUrl('auth', 'govbr-email'),
             ]);
@@ -367,7 +373,7 @@ class Provider extends \MapasCulturais\AuthProvider {
             $errors = GovBrAccountService::validateAlternateEmail($new_email);
             if ($errors) {
                 $this->render('govbr-email', [
-                    'config' => $config,
+                    'config' => PublicConfig::filter($config),
                     'conflictEmail' => GovBrAccountService::extractEmailFromResponse($pending),
                     'formAction' => $app->createUrl('auth', 'govbr-email'),
                     'errors' => $errors,
@@ -383,7 +389,7 @@ class Provider extends \MapasCulturais\AuthProvider {
             if (!$user) {
                 GovBrAccountService::storePendingRegistration($pending);
                 $this->render('govbr-email', [
-                    'config' => $config,
+                    'config' => PublicConfig::filter($config),
                     'conflictEmail' => GovBrAccountService::extractEmailFromResponse($pending),
                     'formAction' => $app->createUrl('auth', 'govbr-email'),
                     'errors' => [i::__('Não foi possível criar o usuário. Tente novamente.', 'multipleLocal')],
@@ -1208,7 +1214,7 @@ class Provider extends \MapasCulturais\AuthProvider {
 
         $theme->render('multiple-local', [
             'jsLabelsInternationalization'  => $jsLabelsInternationalization,
-            'config'                        => $config,
+            'config'                        => PublicConfig::filter($config),
             'register_form_action'          => $app->auth->register_form_action,
             'register_form_method'          => $app->auth->register_form_method,
             'login_form_action'             => $app->createUrl('auth', 'login'),

@@ -77,4 +77,33 @@ class PublicConfigTest extends TestCase
         $this->assertSame(['strategies' => []], PublicConfig::filter([]));
         $this->assertSame(['strategies' => []], PublicConfig::filter(['strategies' => null]));
     }
+
+    public function testEncodeCannotBreakOutOfASingleQuotedAttribute(): void
+    {
+        $config = $this->config();
+        $config['strategies']['decidim']['button_text'] = "Entrar com <script>'Decidim'";
+
+        $html = "<login config='" . PublicConfig::encode($config) . "'></login>";
+
+        $this->assertSame(1, preg_match("/config='([^']*)'/", $html, $matches));
+        $this->assertStringNotContainsString('<script>', $html);
+        $this->assertStringNotContainsString('SECRETO-RECAPTCHA-123', $html);
+
+        $decoded = json_decode($matches[1], true);
+        $this->assertSame("Entrar com <script>'Decidim'", $decoded['strategies']['decidim']['button_text']);
+    }
+
+    public function testViewsAndRendersDoNotShipTheRawConfig(): void
+    {
+        foreach (['multiple-local.php', 'register.php'] as $view) {
+            $source = file_get_contents(__DIR__ . '/../views/auth/' . $view);
+            $this->assertStringContainsString('PublicConfig::encode($config)', $source);
+            $this->assertStringNotContainsString('json_encode($config)', $source);
+        }
+
+        $provider = file_get_contents(__DIR__ . '/../Provider.php');
+        $this->assertStringContainsString("require_once __DIR__ . '/PublicConfig.php'", $provider);
+        $this->assertDoesNotMatchRegularExpression("/'config'\\s*=>\\s*\\\$config/", $provider);
+        $this->assertStringContainsString('PublicConfig::filter($config)', $provider);
+    }
 }
