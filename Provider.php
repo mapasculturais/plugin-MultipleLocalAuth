@@ -1247,11 +1247,15 @@ class Provider extends \MapasCulturais\AuthProvider {
     }
 
     //cria um metadata que bloqueia o usuario por 'X minutos' se tentar se logar 'TENTATIVAS' e não conseguir
-    function middlewareLoginAttempts($deleteBlockedTime = false) {
+    function middlewareLoginAttempts($deleteBlockedTime = false, $user = null) {
 
         $app = App::i();
-        $email = $app->request->post('email');
-        $user = $app->repo("User")->findOneBy(array('email' => $email));
+        // Sem $user, busca pelo e-mail digitado. No login por CPF o Provider passa o usuário,
+        // senão as tentativas por CPF nunca contariam para o bloqueio.
+        if (!$user) {
+            $email = $app->request->post('email');
+            $user = $app->repo("User")->findOneBy(array('email' => $email));
+        }
 
         $config = $this->_config;
         $numberloginAttemp = $config['numberloginAttemp'];
@@ -1419,6 +1423,18 @@ class Provider extends \MapasCulturais\AuthProvider {
             array_push($errors['login'], i::__('Usuário ou senha inválidos.', 'multipleLocal'));
             $hasErrors = true;
         } else {
+            $config = $this->_config;
+            $timeBlockedloginAttemp = $config['timeBlockedloginAttemp'];
+            // Bloqueado por tentativas: encerra antes de conferir a senha, para que acertar a senha
+            // durante o bloqueio não libere o login nem zere o contador.
+            if (AccountLifecycleService::isLoginBlocked($user->getMetadata(self::$timeBlockedloginAttempMetadata), time())) {
+                array_push($errors['login'], i::__("Login bloqueado, tente novamente em ".intval($timeBlockedloginAttemp/60)." minutos ou resete a sua senha.", 'multipleLocal'));
+                return [
+                    'success' => false,
+                    'errors' => $errors
+                ];
+            }
+
             $accountIsActive = $user->getMetadata(self::$accountIsActiveMetadata);
             if($config['userMustConfirmEmailToUseTheSystem']) {
                 if(isset($user) && $accountIsActive === '0' ) {
@@ -1427,27 +1443,12 @@ class Provider extends \MapasCulturais\AuthProvider {
                 }
             }
 
-            $config = $this->_config;
-            $timeBlockedloginAttemp = $config['timeBlockedloginAttemp'];
-            //verifica se o metadata 'timeBlockedloginAttempMetadata' existe e é maior que o tempo de agora, se for, então o usuario ta bloqueado te tentar fazer login
-            if(isset($user) && intval($user->getMetadata(self::$timeBlockedloginAttempMetadata) >= time()) ) {
-                array_push($errors['login'], i::__("Login bloqueado, tente novamente em ".intval($timeBlockedloginAttemp/60)." minutos ou resete a sua senha.", 'multipleLocal'));
-                $hasErrors = true;
-            }
-            
-            if ($emailToCheck != $emailToLogin) {
-                // Skeleton key check if user is admin
-                if ($user->is('admin')) {
-                    $userToLogin = $this->getUserFromDB($emailToLogin);
-                }            
-            }
-            
             $meta = self::$passMetaName;
             $savedPass = $user->getMetadata($meta);
 
             if (password_verify($pass, $savedPass)) {
                 if (AccountLifecycleService::shouldOfferTrashRestore($hasErrors, (int) $userToLogin->status, \MapasCulturais\Entity::STATUS_TRASH)) {
-                    $this->middlewareLoginAttempts(true);
+                    $this->middlewareLoginAttempts(true, $user);
                     AccountLifecycleService::storePendingTrashRestore((int) $userToLogin->id);
 
                     return AccountLifecycleService::buildAccountInTrashLoginResult(
@@ -1456,10 +1457,14 @@ class Provider extends \MapasCulturais\AuthProvider {
                     );
                 }
 
-                $this->middlewareLoginAttempts(true);
-                $this->authenticateUser($userToLogin);
+                $this->middlewareLoginAttempts(true, $user);
+                // Senha certa não basta: com qualquer outro erro (e-mail não confirmado, CPF duplicado...)
+                // a sessão não pode ser criada.
+                if (AccountLifecycleService::canAuthenticate($hasErrors, $userToLogin)) {
+                    $this->authenticateUser($userToLogin);
+                }
             } else {
-                $this->middlewareLoginAttempts();
+                $this->middlewareLoginAttempts(false, $user);
                 array_push($errors['login'], i::__('Usuário ou senha inválidos.', 'multipleLocal'));
                 $hasErrors = true;
             }
