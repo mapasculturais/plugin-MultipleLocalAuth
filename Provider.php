@@ -295,7 +295,9 @@ class Provider extends \MapasCulturais\AuthProvider {
                 'security_salt' => $config['salt'],
                 'security_timeout' => $config['timeout'],
                 'path' => $config['path'],
-                'callback_url' => $app->createUrl('auth','response')
+                'callback_url' => $app->createUrl('auth','response'),
+                // A resposta do provedor social fica só na sessão; nunca vem do navegador.
+                'callback_transport' => 'session',
             ];
             
             $opauth = new \Opauth($opauth_config, false );
@@ -1736,19 +1738,12 @@ class Provider extends \MapasCulturais\AuthProvider {
 
         if (empty($this->opauth)) return $response;
 
-        switch($this->opauth->env['callback_transport']) {
-            case 'session':
-                $response = $_SESSION['opauth'] ?? null;
-                break;
-            case 'post':
-                $response = unserialize(base64_decode( $_POST['opauth'] ));
-                break;
-            case 'get':
-                $response = unserialize(base64_decode( $_GET['opauth'] ));
-                break;
-            default:
-                $app->log->error('Opauth Error: Unsupported callback_transport.');
-                break;
+        // Só o transporte por sessão é aceito: 'post' e 'get' desserializavam dados vindos do
+        // navegador (injeção de objeto PHP).
+        if (($this->opauth->env['callback_transport'] ?? 'session') === 'session') {
+            $response = $_SESSION['opauth'] ?? null;
+        } else {
+            $app->log->error('Opauth Error: Unsupported callback_transport.');
         }
         return $response;
     }
