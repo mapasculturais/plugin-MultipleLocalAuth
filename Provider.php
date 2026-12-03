@@ -1941,6 +1941,10 @@ class Provider extends \MapasCulturais\AuthProvider {
     }
     
     function authenticateUser(Entities\User $user) {
+        // Novo ID de sessão a cada login: um ID plantado antes do login não vira sessão autenticada.
+        if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
+            session_regenerate_id(true);
+        }
         $this->_setAuthenticatedUser($user);
         $_SESSION['multipleLocalUserId'] = $user->id;
     }
