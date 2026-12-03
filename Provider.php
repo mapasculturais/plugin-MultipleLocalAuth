@@ -737,8 +737,6 @@ class Provider extends \MapasCulturais\AuthProvider {
      */
     function validateRegisterFields() {
         $app = App::i();
-        $em = $app->em;
-        $conn = $em->getConnection();
 
         $config = $this->_config;
         $hasErrors = false;
@@ -780,8 +778,10 @@ class Provider extends \MapasCulturais\AuthProvider {
                 $foundAgent = [];
                 $metadataFieldCpf = $this->getMetadataFieldCpfFromConfig();
                 
-                $_cpf = implode("','", [$cpf, preg_replace('/[^0-9]/i', '', $cpf)]);
-                $foundAgent = $conn->fetchAll("SELECT * FROM agent_meta WHERE key IN ('{$metadataFieldCpf}', 'cpf') AND value IN ('{$_cpf}')");
+                $foundAgent = $app->repo('AgentMeta')->findBy([
+                    'key' => array_values(array_unique([$metadataFieldCpf, 'cpf'])),
+                    'value' => AccountLifecycleService::cpfLookupValues($cpf),
+                ]);
 
                 // creates an array with agents with status == 1, because the user can have, for example, 3 agents, but 2 have status == 0
                 $existAgent  = [];
